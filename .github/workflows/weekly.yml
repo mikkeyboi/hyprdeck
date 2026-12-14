@@ -9,7 +9,9 @@ name: Weekly release
 #      run the full CI suite here, open a PR, mark the required checks with this
 #      run's results and merge it.
 #   3. If main has commits since the latest vX.Y.Z tag, run release.yml to
-#      publish the next version from main's HEAD.
+#      publish the next version from main's HEAD. This runs even when step 2
+#      failed (the failed refresh isn't merged); the failure stays visible on
+#      the run for a human to fix.
 on:
   schedule:
     - cron: "0 15 * * 1"
@@ -126,6 +128,9 @@ jobs:
   release:
     name: Tag release
     needs: dependencies
+    # A dependency refresh that fails verification is never merged, so main is
+    # unchanged and still releasable: don't let it hold back the weekly release.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.next.outputs.tag }}
