@@ -737,6 +737,25 @@ fn binary_stem(name: &str) -> &str {
         .unwrap_or(name)
 }
 
+/// Baseline x86-64 builds are published both unsuffixed (the legacy name) and
+/// with an explicit `-x86_64` suffix — GE-Proton since 11-18 ships
+/// `GE-Proton11-19.tar.gz` next to `GE-Proton11-19-x86_64.tar.gz`. Those name
+/// the same build; any other difference (an ABI, a libc) is a distinct build.
+fn build_key(name: &str) -> String {
+    let stem = binary_stem(name).to_ascii_lowercase();
+    match stem
+        .strip_suffix("-x86_64")
+        .or_else(|| stem.strip_suffix("-x86-64"))
+    {
+        Some(legacy) => legacy.to_owned(),
+        None => stem,
+    }
+}
+
+fn explicit_x86_64(name: &str) -> bool {
+    build_key(name).len() != binary_stem(name).len()
+}
+
 fn compression_rank(name: &str) -> u8 {
     if name.ends_with(".tar.zst") {
         0
@@ -768,10 +787,11 @@ fn asset(provider: &Provider, release: &Value, cpu: &CpuProfile) -> Result<Optio
                 ambiguous = false;
             }
             Some((previous, chosen)) if build.rank() == previous.rank() => {
-                ambiguous |=
-                    binary_stem(text(candidate, "name")) != binary_stem(text(chosen, "name"));
-                if compression_rank(text(candidate, "name"))
-                    < compression_rank(text(chosen, "name"))
+                let (new, old) = (text(candidate, "name"), text(chosen, "name"));
+                ambiguous |= build_key(new) != build_key(old);
+                // Same build: prefer the explicitly labelled architecture, then compression.
+                if (!explicit_x86_64(new), compression_rank(new))
+                    < (!explicit_x86_64(old), compression_rank(old))
                 {
                     selected = Some((build, candidate));
                 }
@@ -1236,7 +1256,26 @@ pub fn releases(id: &str, target: &Target) -> Result<Vec<Release>> {
         {
             continue;
         }
-        result.push(release_from(&provider, target, value)?);
+        // One unusual release must not hide the rest of the provider's list.
+        result.push(
+            release_from(&provider, target, value).unwrap_or_else(|error| {
+                let version = text(value, "tag_name");
+                Release {
+                    id: format!("{}:{version}", provider.id),
+                    version: version.into(),
+                    notes: text(value, "body").into(),
+                    url: text(value, "html_url").into(),
+                    published: text(value, "published_at").into(),
+                    prerelease: value
+                        .get("prerelease")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    artifact: None,
+                    steam_app: None,
+                    availability: format!("Not installable: {error:#}"),
+                }
+            }),
+        );
     }
     if id == "steamtinkerlaunch"
         && !flatpak(target)
@@ -1774,6 +1813,45 @@ mod tests {
                 .name,
             "GE-Proton42-1-x86_64_v3.tar.xz"
         );
+    }
+
+    #[test]
+    fn legacy_and_explicit_baseline_names_are_one_build() {
+        let provider = provider("ge-proton").unwrap();
+        // GE-Proton11-18 onwards: legacy unsuffixed name next to the explicit one.
+        let both = release_assets(
+            &provider,
+            &[
+                "GE-Proton42-1-aarch64.tar.gz",
+                "GE-Proton42-1-x86_64.tar.gz",
+                "GE-Proton42-1.tar.gz",
+            ],
+        );
+        assert_eq!(
+            asset(&provider, &both, &cpu("x86_64", Some(3)))
+                .unwrap()
+                .unwrap()
+                .name,
+            "GE-Proton42-1-x86_64.tar.gz"
+        );
+        // Explicit wins regardless of listing order, compression still breaks ties.
+        let reordered = release_assets(
+            &provider,
+            &["GE-Proton42-1.tar.zst", "GE-Proton42-1-x86_64.tar.gz"],
+        );
+        assert_eq!(
+            asset(&provider, &reordered, &cpu("x86_64", Some(1)))
+                .unwrap()
+                .unwrap()
+                .name,
+            "GE-Proton42-1-x86_64.tar.gz"
+        );
+        // A different ABI next to the legacy name stays ambiguous.
+        let distinct = release_assets(
+            &provider,
+            &["GE-Proton42-1.tar.gz", "GE-Proton42-1-musl-x86_64.tar.gz"],
+        );
+        assert!(asset(&provider, &distinct, &cpu("x86_64", Some(1))).is_err());
     }
 
     fn target(root: PathBuf) -> Target {
