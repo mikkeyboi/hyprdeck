@@ -75,11 +75,177 @@ pub fn cli(args: &[String]) -> Option<Result<()>> {
         }
         Some("self") => self_cli(&args[2..]),
         Some("apply") => apply_cli(&args[2..]),
+        Some("news") => news_cli(&args[2..]),
+        Some("settings") => settings_cli(&args[2..]),
         Some("root-helper") => helper::main(&args[2..]),
-        _ => Err(anyhow!(
-            "usage: hyprdeck updates <check|json|apply [--yes] [--skip-aur]|self [check|install] [--channel stable|nightly]>"
-        )),
+        _ => Err(anyhow!(UPDATES_USAGE)),
     })
+}
+
+const UPDATES_USAGE: &str = "\
+usage: hyprdeck updates check | json
+       hyprdeck updates apply [--yes] [--skip-aur]
+       hyprdeck updates news [--all]
+       hyprdeck updates self [check | install] [--channel stable|nightly]
+       hyprdeck updates settings [set <interval HOURS | policy off|notify|auto | channel stable|nightly>]";
+
+/// `hyprdeck updates news`: Arch news published since the last successful
+/// system update (the same items the review asks you to read), or the whole
+/// feed with `--all`.
+fn news_cli(args: &[String]) -> Result<()> {
+    let all = match args {
+        [] => false,
+        [a] if a == "--all" => true,
+        _ => bail!("usage: hyprdeck updates news [--all]"),
+    };
+    let Some(label) = news::applies() else {
+        println!("Arch news doesn't apply to this system.");
+        return Ok(());
+    };
+    let now = check::now();
+    let feed = news::fetch(now)?;
+    if let Some(w) = &feed.warning {
+        eprintln!("Note: {w}");
+    }
+    let items = if all {
+        feed.items.clone()
+    } else {
+        let since = apply::last_success().unwrap_or(now - review::FIRST_RUN_NEWS);
+        news::unread(&feed.items, since)
+    };
+    println!("{label}");
+    if items.is_empty() {
+        println!("\nNo unread news since the last system update.");
+        return Ok(());
+    }
+    for item in &items {
+        println!("\n{} · {}", item.title, ago(now - item.published));
+        println!("{}", item.link);
+        for line in item.summary.lines() {
+            println!("  {line}");
+        }
+    }
+    Ok(())
+}
+
+/// `hyprdeck updates settings`: show or change the Updates page preferences.
+fn settings_cli(args: &[String]) -> Result<()> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut s = state::settings();
+    match args[..] {
+        [] => {}
+        ["set", "interval", hours] => {
+            let hours: u32 = hours
+                .parse()
+                .ok()
+                .filter(|h| (1..=168).contains(h))
+                .ok_or_else(|| anyhow!("interval must be 1-168 hours"))?;
+            s.interval_hours = hours;
+            state::save_settings(s)?;
+        }
+        ["set", "policy", p] => {
+            s.self_update_policy = selfupdate::Policy::ALL
+                .into_iter()
+                .find(|x| x.as_str() == p)
+                .ok_or_else(|| anyhow!("policy must be off, notify or auto"))?;
+            state::save_settings(s)?;
+        }
+        ["set", "channel", c] => {
+            s.self_update_channel =
+                Channel::parse(c).ok_or_else(|| anyhow!("channel must be stable or nightly"))?;
+            state::save_settings(s)?;
+        }
+        _ => bail!(UPDATES_USAGE),
+    }
+    println!("Check every:  {} h", s.interval_hours);
+    println!(
+        "Self-update:  {} ({})",
+        s.self_update_policy.as_str(),
+        s.self_update_policy.label()
+    );
+    println!(
+        "Channel:      {} ({})",
+        s.self_update_channel.as_str(),
+        s.self_update_channel.label()
+    );
+    Ok(())
+}
+
+/// What `hyprdeck update --check` reports for hyprdeck itself.
+pub struct SelfStatus {
+    /// One line for the terminal.
+    pub line: String,
+    /// A newer version can be installed with [`self_update`].
+    pub available: bool,
+}
+
+/// Check hyprdeck's own version (forced, network). `channel` overrides the
+/// configured AppImage channel.
+pub fn self_status(channel: Option<&str>) -> Result<SelfStatus> {
+    let channel = match channel {
+        Some(c) => Channel::parse(c).ok_or_else(|| anyhow!("unknown channel {c:?}"))?,
+        None => state::settings().self_update_channel,
+    };
+    let mode = selfupdate::mode();
+    let check = SelfCheck::run(&mode, channel, check::now(), true)?;
+    Ok(match (&check, check.offer()) {
+        (SelfCheck::Installed, _) => SelfStatus {
+            line: format!(
+                "{} (installed by a package; update it with your package manager)",
+                hyprdeck_core::version_string()
+            ),
+            available: false,
+        },
+        (_, Some(offer)) => SelfStatus {
+            line: offer.title,
+            available: true,
+        },
+        (SelfCheck::Source(c), None) if c.plan.blocker.is_some() => SelfStatus {
+            line: format!(
+                "{} (source checkout can't fast-forward; run `hyprdeck updates self`)",
+                hyprdeck_core::version_string()
+            ),
+            available: false,
+        },
+        _ => SelfStatus {
+            line: format!("{} is up to date", hyprdeck_core::version_string()),
+            available: false,
+        },
+    })
+}
+
+/// Install hyprdeck's own update with terminal progress (same as
+/// `hyprdeck updates self install`).
+pub fn self_update(channel: Option<&str>) -> Result<()> {
+    let mut args = vec!["install".to_owned()];
+    if let Some(c) = channel {
+        args.extend(["--channel".to_owned(), c.to_owned()]);
+    }
+    self_cli(&args)
+}
+
+/// Pending repository/AUR updates for `hyprdeck update --check`; also saves
+/// the report like `updates check` so the tray and page see it.
+pub fn system_status() -> (usize, Option<String>) {
+    let report = check::run_check();
+    save(&report);
+    let error = report
+        .repo_error
+        .clone()
+        .or_else(|| report.aur_error.clone());
+    (report.total(), error)
+}
+
+/// Run the reviewed system update (`hyprdeck updates apply`).
+pub fn system_update(yes: bool, skip_aur: bool) -> Result<()> {
+    let mut args = Vec::new();
+    if yes {
+        args.push("--yes".to_owned());
+    }
+    if skip_aur {
+        args.push("--skip-aur".to_owned());
+    }
+    apply_cli(&args)
 }
 
 const APPLY_USAGE: &str = "usage: hyprdeck updates apply [--yes] [--skip-aur]";

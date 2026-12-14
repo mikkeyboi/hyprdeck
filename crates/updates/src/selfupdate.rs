@@ -64,6 +64,14 @@ pub enum Policy {
 impl Policy {
     pub const ALL: [Policy; 3] = [Policy::Off, Policy::Notify, Policy::Auto];
 
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Policy::Off => "off",
+            Policy::Notify => "notify",
+            Policy::Auto => "auto",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Policy::Off => "Off",

@@ -16,7 +16,7 @@ use crate::pkgbuild::{self, Approval, Baseline, Changes, KnownFinding};
 use crate::scan::{self, Finding, Severity};
 
 /// News published within this window counts as unread before the first update.
-const FIRST_RUN_NEWS: i64 = 30 * 86_400;
+pub(crate) const FIRST_RUN_NEWS: i64 = 30 * 86_400;
 
 #[derive(Debug, Clone)]
 pub struct NewsSection {

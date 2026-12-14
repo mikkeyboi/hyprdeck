@@ -64,13 +64,58 @@ pub fn start_background() {
     }
 }
 
-const USAGE: &str = "usage: hyprdeck plugins list\n       hyprdeck plugins install <folder-or-owner/repo>\n       hyprdeck plugins enable <id>\n       hyprdeck plugins disable <id>\n       hyprdeck plugins state <id>\n       hyprdeck plugins action <id> <action> [JSON args]\n       hyprdeck plugins check [id]\n       hyprdeck plugins update <id>\n\nInstalling does not execute or enable a plugin. `enable` explicitly trusts unsandboxed code and runs its state handshake. Updates preserve activation and verify SHA256; enabled plugin updates run the new version's handshake. State/action require enable. JSON args must be an object. curl and sha256sum are required for GitHub releases.";
+const USAGE: &str = "usage: hyprdeck plugins list\n       hyprdeck plugins install <folder-or-owner/repo>\n       hyprdeck plugins enable <id>\n       hyprdeck plugins disable <id>\n       hyprdeck plugins state <id>\n       hyprdeck plugins action <id> <action> [JSON args]\n       hyprdeck plugins check [id]\n       hyprdeck plugins update <id> | --all\n\nInstalling does not execute or enable a plugin. `enable` explicitly trusts unsandboxed code and runs its state handshake. Updates preserve activation and verify SHA256; enabled plugin updates run the new version's handshake. State/action require enable. JSON args must be an object. curl and sha256sum are required for GitHub releases.";
 
 /// Synchronously terminate visualization process groups before application exit.
 /// Safe to call repeatedly; subsequent stream startup is rejected. Reaping is
 /// owned by independent supervisors, never by the GTK loop.
 pub fn shutdown_streams() {
     backend::shutdown_streams();
+}
+
+/// An installed plugin with a newer release.
+#[derive(Debug, Clone)]
+pub struct PendingUpdate {
+    pub id: String,
+    pub installed: String,
+    pub available: String,
+}
+
+async fn pending_async() -> (Vec<PendingUpdate>, Vec<String>) {
+    let (mut pending, mut errors) = (Vec::new(), Vec::new());
+    let plugins = match backend::list() {
+        Ok(p) => p,
+        Err(e) => return (pending, vec![format!("listing plugins: {e:#}")]),
+    };
+    for plugin in plugins {
+        if let Some(error) = plugin.error {
+            errors.push(format!("{}: {error}", plugin.id));
+            continue;
+        }
+        match releases::check(&plugin.id, true).await {
+            Ok(c) if c.update_available => pending.push(PendingUpdate {
+                id: c.id,
+                installed: c.installed_version,
+                available: c.available_version,
+            }),
+            Ok(_) => {}
+            Err(e) => errors.push(format!("{}: {e:#}", plugin.id)),
+        }
+    }
+    (pending, errors)
+}
+
+/// Check every installed plugin's release feed (network; never runs a plugin).
+/// Returns the plugins with updates and per-plugin check errors.
+pub fn pending_updates() -> (Vec<PendingUpdate>, Vec<String>) {
+    rt::runtime().block_on(pending_async())
+}
+
+/// Update one plugin (SHA256-verified, activation preserved); returns the new version.
+pub fn update(id: &str) -> Result<String> {
+    rt::runtime()
+        .block_on(releases::update(id))
+        .map(|m| m.version)
 }
 
 /// Existing feature dispatch convention: `None` unless the first token is plugins.
@@ -148,6 +193,29 @@ pub fn cli(args: &[String]) -> Option<Result<()>> {
                 println!("{}", serde_json::to_string_pretty(&checks)?);
                 if failed {
                     bail!("one or more plugin release checks failed");
+                }
+                Ok(())
+            }
+            ["update", "--all"] => {
+                let (pending, errors) = pending_async().await;
+                for error in &errors {
+                    eprintln!("{error}");
+                }
+                if pending.is_empty() {
+                    println!("All plugins are up to date.");
+                }
+                let mut failed = !errors.is_empty();
+                for p in pending {
+                    match releases::update(&p.id).await {
+                        Ok(m) => println!("Updated {} {} → {}", m.id, p.installed, m.version),
+                        Err(e) => {
+                            eprintln!("{}: {e:#}", p.id);
+                            failed = true;
+                        }
+                    }
+                }
+                if failed {
+                    bail!("one or more plugins could not be checked or updated");
                 }
                 Ok(())
             }
