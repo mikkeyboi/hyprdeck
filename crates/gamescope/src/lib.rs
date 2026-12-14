@@ -1,6 +1,7 @@
 //! Nested Gamescope launcher for Steam Big Picture, with display-derived settings.
 
 mod builder_page;
+mod cli;
 pub mod config;
 pub mod engine;
 pub mod overlay;
@@ -87,8 +88,16 @@ const USAGE: &str =
 
 /// Headless launcher for keyboard shortcuts; uses the same saved settings as the UI.
 pub fn cli(args: &[String]) -> Option<Result<()>> {
-    if args.first().map(String::as_str) != Some("gamescope") {
-        return None;
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words.first() {
+        Some(&"proton") => return Some(cli::proton_cli(&words[1..])),
+        Some(&"games") => return Some(cli::games_cli(&words[1..])),
+        Some(&"gamescope") => match words.get(1) {
+            Some(&"proton") => return Some(cli::proton_cli(&words[2..])),
+            Some(&"games") => return Some(cli::games_cli(&words[2..])),
+            _ => {}
+        },
+        _ => return None,
     }
     Some(
         match args[1..]

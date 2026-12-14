@@ -138,7 +138,7 @@ pub(super) fn extract(
         let mut names = BTreeSet::new();
         for i in 0..zip.len() {
             let entry = zip.by_index(i)?;
-            let safe = relative(Path::new(entry.name()))?;
+            let safe = relative(Path::new(&*entry.name()?))?;
             ensure!(names.insert(safe.clone()), "Duplicate CI archive entry");
             let mode = entry.unix_mode().unwrap_or(0o100644) & libc::S_IFMT;
             ensure!(

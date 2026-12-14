@@ -405,12 +405,51 @@ hyprdeck gamescope launch             # launch from saved settings, or focus exi
 hyprdeck audio toggle                 # simultaneous output on/off
 hyprdeck defaults set browser firefox.desktop
 hyprdeck tweaks gamemode toggle
-hyprdeck updates check
 hyprdeck system diagnose
 hyprdeck plugins list
 hyprdeck plugins install owner/repository
 hyprdeck plugins enable plugin-id     # explicitly trust and activate installed user-code
 hyprdeck --page plugin:razer          # open an installed integration, not the plugin manager
+```
+
+### Updating from a terminal
+
+`hyprdeck update` runs the whole update in one go: system packages (repository and AUR, with the
+same review as the Updates page: unread Arch news, PKGBUILD scan, one polkit prompt), then installed
+plugins, then hyprdeck itself, which goes last because it may replace the running binary.
+
+```
+hyprdeck update --check               # report only; exits 10 when something can be updated
+hyprdeck update                       # review and confirm each part
+hyprdeck update --yes --skip-aur      # unattended; AUR packages with scan warnings are always skipped
+hyprdeck update --no-system           # only plugins and hyprdeck
+hyprdeck updates news                 # Arch news since the last system update (--all for the feed)
+hyprdeck updates apply                # system packages only
+hyprdeck updates settings set channel nightly   # also: interval <hours>, policy off|notify|auto
+hyprdeck plugins update --all
+```
+
+### Compatibility tools and games
+
+The Compatibility tools and Games pages from a terminal, with the same verified installs and
+previewed, backed-up Steam config edits. Nothing is installed, removed or reassigned without a
+prompt (or `--yes`).
+
+```
+hyprdeck proton list                  # installed tools (--target ID; see `proton targets`)
+hyprdeck proton releases ge-proton    # see `proton providers` for the IDs
+hyprdeck proton install ge-proton     # latest stable, or name a version
+hyprdeck proton remove GE-Proton10-1  # refused while a game still uses it
+hyprdeck games list                   # Steam games and their compatibility tool
+hyprdeck games assign GE-Proton10-1 1091500 216150   # `default` removes the overrides
+```
+
+### Shell completion
+
+```
+hyprdeck completions fish > ~/.config/fish/completions/hyprdeck.fish
+hyprdeck completions bash > ~/.local/share/bash-completion/completions/hyprdeck
+hyprdeck completions zsh > ~/.zfunc/_hyprdeck
 ```
 
 ## Files

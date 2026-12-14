@@ -2,6 +2,7 @@
 //! The desktop owns presentation, do-not-disturb and history; delivery never opens a window.
 
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -11,8 +12,8 @@ use anyhow::{Context, Result, ensure};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OnceCell, watch};
+use zbus::Variant as Value;
 use zbus::message::Sequence;
-use zbus::zvariant::Value;
 use zbus::{Connection, MessageStream};
 
 const SERVICE: &str = "org.freedesktop.Notifications";
@@ -576,20 +577,20 @@ async fn deliver(
         // Match the actual unique owner, not a spoofable interface/path or a moving well-known name.
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .sender(owner.as_ref())?
-            .interface(SERVICE)?
-            .path(SERVICE_PATH)?
-            .build();
-        let signals = MessageStream::for_match_rule(rule, &conn, Some(32)).await?;
+            .sender(owner.as_ref())
+            .interface(SERVICE)
+            .path(SERVICE_PATH)
+            .build()?;
+        let signals = MessageStream::for_match_rule(rule, &conn, NonZeroUsize::new(32)).await?;
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .sender(BUS)?
-            .interface(BUS)?
-            .path(BUS_PATH)?
-            .member("NameOwnerChanged")?
-            .arg(0, SERVICE)?
-            .build();
-        let owners = MessageStream::for_match_rule(rule, &conn, Some(8)).await?;
+            .sender(BUS)
+            .interface(BUS)
+            .path(BUS_PATH)
+            .member("NameOwnerChanged")
+            .arg(0, SERVICE)
+            .build()?;
+        let owners = MessageStream::for_match_rule(rule, &conn, NonZeroUsize::new(8)).await?;
         // A barrier after subscription excludes old queued events and catches an owner switch
         // during setup. New-ID clicks between Notify and its reply still remain observable.
         let reply = owner_reply(&conn).await?;

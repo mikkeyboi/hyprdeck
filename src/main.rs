@@ -1,6 +1,8 @@
 mod app;
+mod completions;
 mod prefs;
 mod tray;
+mod update;
 
 use std::process::ExitCode;
 
@@ -12,20 +14,30 @@ USAGE:
   hyprdeck --background           login start: tray only if \"Start minimized\" is on
   hyprdeck --minimized            start (or keep) the tray without opening the window
   hyprdeck <command> …            headless commands:
+      update    [--check] [--yes] [--skip-aur] [--no-system|--no-plugins|--no-self]
+                system packages, plugins and hyprdeck itself in one run
       startup   list | enable <id> | disable <id>
       display   list | rescue | brightness <0-100> [output]
       gamescope plan | launch [--restart-steam]
                 autostart status | on | off
+      proton    targets | list | providers | releases <provider>
+                install <provider> [version] | remove <tool>
+      games     list | assign <tool|default> <appid>…
       input     binds | devices
       audio     enable | off | toggle | status | list-devices | list-streams | route … | unroute …
       bluetooth list | connect <addr|name> | disconnect <addr|name>
       defaults  list | set <category> <app.desktop>
-      updates   check | json | apply [--yes] [--skip-aur]
+      updates   check | json | apply [--yes] [--skip-aur] | news [--all]
                 self [check | install [--channel stable|nightly]]
+                settings [set interval|policy|channel <value>]
       system    diagnose | resume-log
       tweaks    gamemode on|off|toggle
       plugins   list | install <folder|owner/repo> | enable <id> | disable <id>
-                state <id> | action <id> <action> [JSON args] | check [id] | update <id>
+                state <id> | action <id> <action> [JSON args] | check [id]
+                update <id> | --all
+      completions fish | bash | zsh
+
+Each command prints its own usage with --help.
 
 Pages: startup, display, gamescope, gamescope-overlay, gamescope-proton, gamescope-games,
        input, keybinds, audio, bluetooth, defaults, updates, sleep, tweaks,
@@ -56,7 +68,9 @@ fn main() -> ExitCode {
         println!("hyprdeck {}", hyprdeck_core::version_string());
         return ExitCode::SUCCESS;
     }
-    let clis: [Cli; 10] = [
+    let clis: [Cli; 12] = [
+        update::cli,
+        completions::cli,
         hd_startup::cli,
         hd_display::cli,
         hd_gamescope::cli,
