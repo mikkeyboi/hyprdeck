@@ -52,13 +52,7 @@ const USER_TERMS: [&str; 9] = [
     default_path = "/org/freedesktop/login1"
 )]
 trait Logind {
-    fn inhibit(
-        &self,
-        what: &str,
-        who: &str,
-        why: &str,
-        mode: &str,
-    ) -> zbus::Result<zbus::zvariant::OwnedFd>;
+    fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<zbus::OwnedFd>;
 
     #[zbus(signal)]
     fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
@@ -115,7 +109,7 @@ pub fn start() {
     });
 }
 
-async fn take_lock(mgr: &LogindProxy<'_>) -> Option<zbus::zvariant::OwnedFd> {
+async fn take_lock(mgr: &LogindProxy<'_>) -> Option<zbus::OwnedFd> {
     match mgr
         .inhibit(
             "sleep",

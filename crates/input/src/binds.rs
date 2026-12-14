@@ -94,7 +94,11 @@ pub fn app_names() -> HashMap<String, String> {
     for app in gio::AppInfo::all() {
         let name = app.display_name().to_string();
         let id = app.id().map(|i| i.to_string());
-        if let Some(exe) = app.executable().file_name() {
+        if let Some(exe) = app
+            .executable()
+            .as_deref()
+            .and_then(std::path::Path::file_name)
+        {
             let exe = exe.to_string_lossy().into_owned();
             let stem_matches = id
                 .as_deref()

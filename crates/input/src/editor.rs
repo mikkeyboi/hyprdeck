@@ -50,7 +50,8 @@ fn apps() -> Vec<App> {
                 description: a.description().map(|d| d.to_string()).unwrap_or_default(),
                 exe: a
                     .executable()
-                    .file_name()
+                    .as_deref()
+                    .and_then(std::path::Path::file_name)
                     .map(|f| f.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 command: strip_field_codes(&command),
