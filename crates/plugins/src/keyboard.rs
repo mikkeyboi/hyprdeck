@@ -881,7 +881,7 @@ impl Inner {
             f64::from(self.area.height()),
             self.layout.get(),
         );
-        (scale > 0.0).then(|| ((x - ox) / scale, (y - oy) / scale))
+        (scale > 0.0).then_some(((x - ox) / scale, (y - oy) / scale))
     }
 
     fn finish_drag(&self) {
